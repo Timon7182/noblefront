@@ -69,13 +69,28 @@
             </p>
 
             <p class="text-sm text-ink2 mt-2">
-              <template v-if="item.quantity && item.quantity > 0">
-                {{ $t('in_stock') }}: {{ item.quantity }}
-              </template>
-              <template v-else>
+              <template v-if="!item.quantity || item.quantity <= 0">
                 {{ $t('out_of_stock') }}
               </template>
+              <template v-else-if="!hasStock(item.stock)">
+                {{ $t('in_stock') }}: {{ item.quantity }}
+              </template>
             </p>
+
+            <!-- Наличие по городам -->
+            <dl v-if="item.quantity > 0 && hasStock(item.stock)" class="mt-3 max-w-[420px] text-[15px]" data-test="city-stock">
+              <div
+                v-for="city in STOCK_CITIES"
+                :key="city"
+                class="flex items-baseline justify-between gap-4 py-2 border-b border-line"
+              >
+                <dt>{{ $t(`city_${city}`) }}</dt>
+                <dd class="text-right" :class="item.stock[city] > 0 ? 'text-ink' : 'text-ink2'">
+                  <template v-if="item.stock[city] > 0">{{ $t('in_stock') }}: {{ item.stock[city] }}</template>
+                  <template v-else>{{ $t('on_order', { days: TRANSFER_DAYS }) }}</template>
+                </dd>
+              </div>
+            </dl>
 
             <!-- Корзина -->
             <div class="mt-8">
@@ -177,6 +192,7 @@
 
 
 <script>
+import { STOCK_CITIES, TRANSFER_DAYS, hasStock } from '@/stock.js'
 import { defineComponent, nextTick } from 'vue';
 
 import Breadcrumbs from '@/components/Breadcrumbs.vue';
@@ -200,6 +216,8 @@ export default defineComponent({
   data() {
     return {
       item: null,
+      STOCK_CITIES,
+      TRANSFER_DAYS,
       mainImage: null,
       imageIndex: 0,
       showDescription: true,
@@ -273,6 +291,7 @@ export default defineComponent({
     },
     currencyFormatter,
     getImgUrl,
+    hasStock,
     toggleDescription() {
       this.showDescription = !this.showDescription;
     },

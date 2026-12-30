@@ -46,6 +46,9 @@
             <p v-if="cartItem.brand" class="text-[11px] uppercase tracking-[0.2em] text-ink3 mt-1.5">
               {{ cartItem.brand }}
             </p>
+            <p v-if="needsTransfer(cartItem)" class="text-[13px] text-clay mt-2">
+              {{ $t('on_order', { days: TRANSFER_DAYS }) }}
+            </p>
           </div>
 
           <InCartButton
@@ -178,6 +181,7 @@
               :label="$t('selectStorage')"
               :placeholder="$t('select_storage')"
               :options="filteredStorages"
+              :hint="storageHint"
               :error="errors.storage"
               @search="onStorageSearch"
               @open="onStorageOpen"
@@ -197,6 +201,17 @@
             <p v-if="selectedDeliveryType?.description" class="text-[13px] text-ink2 leading-relaxed -mt-2">
               {{ selectedDeliveryType.description }}
             </p>
+          </div>
+
+          <!-- Товара нет в выбранном магазине или городе: предупреждаем до оплаты -->
+          <div v-if="transferItems.length" class="mt-8 border-l-2 border-clay bg-surface p-5" role="status" data-test="transfer-notice">
+            <p class="text-[15px] font-medium">{{ $t('transfer_title', { days: TRANSFER_DAYS }) }}</p>
+            <p class="text-[14px] text-ink2 leading-relaxed mt-2">
+              {{ $t(isSelfDelivery ? 'transfer_pickup' : 'transfer_delivery') }}
+            </p>
+            <ul class="text-[14px] leading-relaxed mt-3">
+              <li v-for="item in transferItems" :key="item.id">{{ item.name }}</li>
+            </ul>
           </div>
 
           <p v-if="submitError" class="field-error mt-6">{{ submitError }}</p>
@@ -224,15 +239,11 @@ import ComboField from "@/components/ComboField.vue";
 import { currencyFormatter, getImgUrl } from "@/utils.js";
 import { formatPhone, isPhoneComplete, phoneForApi, isEmailValid, isNameValid } from "@/validation.js";
 import api from '@/api';
+import { SALONS, TRANSFER_DAYS, isEnough } from '@/stock.js';
 
 const CREATE_ORDER_URL = '/ww/createOrderNoPayment';
 
-// Бэкенд не отдаёт список салонов, поэтому точки самовывоза заданы здесь
-const PICKUP_POINTS = [
-  { id: 'samal', city: 'Алматы', name: 'Алматы · Самал-2, 52' },
-  { id: 'miras', city: 'Алматы', name: 'Алматы · мкр. Мирас, 2Б' },
-  { id: 'astana', city: 'Астана', name: 'Астана · Мангилик Ел, 42' },
-];
+const GET_ONE_URL = '/ww/getProductionById/';
 
 export default defineComponent({
   components: {
@@ -243,6 +254,7 @@ export default defineComponent({
   },
   data() {
     return {
+      TRANSFER_DAYS,
       createOrderForm: {
         name: '',
         email: '',
@@ -279,11 +291,37 @@ export default defineComponent({
       selectedStorage: null,
       additionalDeliveryCost: 0,
       isCreatingOrder: false,
+      // Свежие остатки: корзина живёт в браузере и сама их не обновляет
+      stockById: {},
     };
+  },
+  mounted() {
+    this.fetchStock();
   },
   methods: {
     getImgUrl,
     currencyFormatter,
+
+    /* --- Наличие в выбранном магазине --- */
+    fetchStock() {
+      this.itemsWithQuantity.forEach(({ id, type }) => {
+        const params = new URLSearchParams({ type: type || 'SINGLE', productionId: id });
+        api.get(`${GET_ONE_URL}?${params}`)
+          .then(({ data }) => {
+            if (data?.stock) this.stockById = { ...this.stockById, [id]: data.stock };
+          })
+          .catch(error => console.error('Failed to fetch stock:', error));
+      });
+    },
+    needsTransfer(item, place = this.stockPlace) {
+      return !isEnough(this.stockById[item.id], place, item.quantity);
+    },
+    storageHint(storage) {
+      return this.itemsWithQuantity.some(item => this.needsTransfer(item, storage.id))
+        ? this.$t('on_order', { days: TRANSFER_DAYS })
+        : null;
+    },
+
     addToCart(item) {
       this.$store.commit('addToCart', item);
     },
@@ -418,6 +456,7 @@ export default defineComponent({
       this.selectedDeliveryType = null;
       this.isSelfDelivery = false;
       this.storageInput = '';
+      this.selectedStorage = null;
       this.filteredStorages = [];
       this.storages = [];
       this.additionalDeliveryCost = 0;
@@ -571,8 +610,17 @@ export default defineComponent({
     },
     pickupPointsForCity() {
       const city = this.selectedCity?.name;
-      const inCity = PICKUP_POINTS.filter(point => point.city === city);
-      return inCity.length ? inCity : PICKUP_POINTS;
+      const inCity = SALONS.filter(point => point.city === city);
+      return inCity.length ? inCity : SALONS;
+    },
+    // Откуда клиент получит заказ: выбранный салон или город доставки. В другие города отправляем с любого склада
+    stockPlace() {
+      if (this.isSelfDelivery) return this.selectedStorage?.id || null;
+      if (!this.selectedDeliveryType) return null;
+      return SALONS.find(salon => salon.city === this.selectedCity?.name)?.cityKey || null;
+    },
+    transferItems() {
+      return this.itemsWithQuantity.filter(item => this.needsTransfer(item));
     },
     oldPriceCount() {
       return this.itemsWithQuantity.reduce((total, item) => total + item.oldPrice * item.quantity, 0);

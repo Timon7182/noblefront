@@ -84,5 +84,11 @@
   "error_delivery": "Choose a delivery method",
   "error_storage": "Choose a store",
   "error_address": "Enter the delivery address",
-  "nothing_found": "Nothing found"
+  "nothing_found": "Nothing found",
+  "city_almaty": "Almaty",
+  "city_astana": "Astana",
+  "on_order": "On order, {days} business days",
+  "transfer_title": "We will bring it in {days} business days",
+  "transfer_pickup": "The selected store does not have enough of this item. We will bring it from another store and let you know when it is ready.",
+  "transfer_delivery": "Your city does not have enough of this item. We will bring it from another store and hand it to delivery."
 }
